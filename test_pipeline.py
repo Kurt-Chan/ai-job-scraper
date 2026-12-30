@@ -216,3 +216,35 @@ def test_analyze_jobs_writes_jobs_json(tmp_path, monkeypatch):
 
     assert result == analyzed
     assert json.loads((tmp_path / "output" / "jobs.json").read_text()) == analyzed
+
+
+def test_remote_feed_is_opt_in_and_deduplicated(monkeypatch):
+    import agent
+
+    monkeypatch.setenv("FIRECRAWL_API_KEY", "test")
+    cfg = {}
+    monkeypatch.setattr(agent, "load_config", lambda: cfg)
+    monkeypatch.setattr(agent, "FirecrawlApp", lambda **kwargs: None)
+    monkeypatch.setattr(agent, "discover_pages", lambda *_: [{"url": "https://board.test"}])
+    existing = {"url": "https://jobs.test/1", "title": "Existing"}
+    monkeypatch.setattr(agent, "extract_postings", lambda *_: [existing])
+    row = {"title": "Engineer", "organization": "Example", "remote": True,
+           "url": "https://jobs.test/2", "locations": [{"label": "CA"}],
+           "description_text": "Build tools", "posted_at": "2026-01-01"}
+    with patch.object(agent.httpx, "get") as get:
+        assert agent.scrape_jobs([]) == [existing]
+        get.assert_not_called()
+        cfg["remote_feed_title"] = " engineer "
+        get.return_value.json.return_value = {"jobs": [
+            None, {}, dict(row, remote=False), dict(row, url=existing["url"]), row, row,
+        ]}
+        assert agent.scrape_jobs([]) == [existing, {
+            "title": "Engineer", "company": "Example", "location": "Remote — CA",
+            "url": row["url"], "description": "Build tools",
+            "posted_date": "2026-01-01", "source": "thejobsapi.com",
+        }]
+        get.assert_called_once_with("https://api.thejobsapi.com/v1/demo/jobs",
+                                    params={"title": "engineer", "remote": "true", "limit": 10},
+                                    timeout=10)
+        get.side_effect = agent.httpx.ReadTimeout("timeout")
+        assert agent.scrape_jobs([]) == [existing]
