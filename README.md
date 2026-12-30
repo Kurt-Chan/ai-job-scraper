@@ -50,6 +50,8 @@ Then add your own `resume.md` in the project root (markdown resume — it is git
 
 Optionally edit `config.json` to change where the agent searches: `job_boards` is the list of sites to query (one search each), and `reddit_groups` are groups of subreddits (one grouped search each, with optional `extra_terms` added to the query). The defaults cover LinkedIn, Indeed, Wellfound, Glassdoor, JobStreet, OnlineJobs.ph, and a set of profession-neutral hiring subreddits — if your field has dedicated boards or subreddits (e.g. Dribbble for designers, r/VirtualAssistant for VAs), add them here.
 
+For additional US remote roles, add `"remote_feed_title": "engineer"` as a top-level field in `config.json`. This makes one request to the free daily US feed from The [Jobs API](https://thejobsapi.com/docs) and adds up to 10 matching postings before scoring. The feed rotates through 500 US jobs per day, so some titles may return no results. Only the title and fixed filters are sent to the feed. No extra key is needed. Leave the field blank or omit it to disable the request.
+
 ## Run
 
 ```bash

@@ -9,6 +9,7 @@ from itertools import zip_longest
 from pathlib import Path
 from urllib.parse import urljoin, urlparse
 
+import httpx
 from dotenv import load_dotenv
 from firecrawl import FirecrawlApp
 
@@ -228,6 +229,43 @@ def extract_postings(app: "FirecrawlApp", page: dict) -> list[dict]:
     return postings or _snippet_fallback()
 
 # ── step 1: search → scrape → individual postings ─────────
+def _remote_feed(title: str) -> list[dict]:
+    """One optional page of US remote roles. Only the configured title leaves the device."""
+    try:
+        response = httpx.get(
+            "https://api.thejobsapi.com/v1/demo/jobs",
+            params={"title": title, "remote": "true", "limit": 10},
+            timeout=10,
+        )
+        response.raise_for_status()
+        rows = response.json().get("jobs", [])
+        if not isinstance(rows, list):
+            return []
+    except (httpx.HTTPError, ValueError, AttributeError) as exc:
+        print(f"  Skipping The Jobs API feed ({type(exc).__name__})")
+        return []
+
+    jobs = []
+    for row in rows:
+        if not isinstance(row, dict) or not row.get("title") or row.get("remote") is not True:
+            continue
+        url = row.get("url")
+        if not isinstance(url, str) or not url.startswith(("https://", "http://")):
+            continue
+        locations = [loc["label"] for loc in row.get("locations") or []
+                     if isinstance(loc, dict) and loc.get("label")]
+        jobs.append({
+            "title": row["title"],
+            "company": row.get("organization") or "",
+            "location": "Remote — " + (", ".join(locations) or "US"),
+            "url": url,
+            "description": row.get("description_text") or "",
+            "posted_date": row.get("posted_at") or "",
+            "source": "thejobsapi.com",
+        })
+    return jobs
+
+
 def scrape_jobs(search_queries: list[str]) -> list[dict]:
     app = FirecrawlApp(api_key=os.environ["FIRECRAWL_API_KEY"])
 
@@ -244,6 +282,14 @@ def scrape_jobs(search_queries: list[str]) -> list[dict]:
                 continue
             seen_urls.add(_dedup_key(url))
             jobs.append(job)
+
+    title = load_config().get("remote_feed_title")
+    if isinstance(title, str) and title.strip():
+        for job in _remote_feed(title.strip()):
+            key = _dedup_key(job["url"])
+            if key not in seen_urls:
+                seen_urls.add(key)
+                jobs.append(job)
 
     return jobs
 
